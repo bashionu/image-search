@@ -140,7 +140,8 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
     form.method = 'POST';
     form.enctype = 'multipart/form-data';
     form.action = action;
-    form.target = '_blank';
+    // 新しいタブ(_blank)だと、ホーム画面から起動した時にiOSが画像データを捨ててURLだけSafariに渡すため、同じ画面で開く
+    form.target = '_self';
     form.rel = 'noreferrer'; // 送信元を伏せる（Originヘッダがnullになる）
     form.hidden = true;
     fill(form);
@@ -148,6 +149,9 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
     form.submit();
     setTimeout(() => form.remove(), 1000);
   }
+
+  // 検索結果から「戻る」で帰ってきた時に、メッセージが「開いています…」のまま残らないようにする
+  addEventListener('pageshow', e => { if (e.persisted && blob) msg.textContent = '検索するサービスを選んでください'; });
 
   // Google レンズ：画像ファイルを encoded_image として送る
   gBtn.addEventListener('click', () => {
@@ -157,13 +161,13 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
     try {
       const dt = new DataTransfer();
       dt.items.add(new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' }));
-      send(action, form => {
-        const i = document.createElement('input');
-        i.type = 'file';
-        i.name = 'encoded_image';
-        i.files = dt.files;
-        form.append(i);
-      });
+      const i = document.createElement('input');
+      i.type = 'file';
+      i.name = 'encoded_image';
+      i.files = dt.files;
+      // 縮小画像がフォームに入らなかった場合は、元の写真を送る方法に切り替える
+      if (!i.files || i.files.length === 0) throw new Error('files not set');
+      send(action, form => form.append(i));
     } catch (e) {
       // DataTransferが使えない古い環境では、選んだ元の写真をそのまま送る
       const parent = file.parentNode, next = file.nextSibling;
