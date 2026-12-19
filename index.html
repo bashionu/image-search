@@ -69,6 +69,7 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
   <div class="btns">
     <button class="main" id="google" disabled>Google レンズで探す</button>
     <button class="alt" id="bing" disabled>Bing で探す</button>
+    <button class="alt" id="share" disabled hidden>共有メニューから探す（Googleアプリ）</button>
     <button class="change" id="again" hidden>別の写真を選ぶ</button>
   </div>
   <p id="msg" role="status"></p>
@@ -80,7 +81,8 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
       <li>下の共有ボタン（□に↑）をタップ</li>
       <li>「ホーム画面に追加」を選ぶ</li>
     </ol>
-    <small>写真はこのページのサーバーには保存されません。端末内で縮小したうえで、押したボタンの検索サービス（Google / Microsoft）へ直接送信されます。</small>
+    <small id="sharetip" hidden>「共有メニューから探す」は、共有先で「Google」を選ぶとGoogle レンズで検索できます（Googleアプリのインストールが必要）。</small>
+    <small>写真はこのページのサーバーには保存されません。押したボタンの検索サービス（Google / Microsoft）や、共有メニューで選んだアプリへ直接渡されます。</small>
   </section>
 </main>
 
@@ -88,7 +90,7 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
 {
   const $ = id => document.getElementById(id);
   const file = $('file'), pick = $('pick'), preview = $('preview'), msg = $('msg');
-  const gBtn = $('google'), bBtn = $('bing'), again = $('again');
+  const gBtn = $('google'), bBtn = $('bing'), sBtn = $('share'), again = $('again'), shareTip = $('sharetip');
   let blob = null;
 
   // 検索サービスへ送る前に長辺1600pxのJPEGへ縮小（通信量と送信エラーを減らすため）
@@ -114,8 +116,13 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
   }
 
   function setReady(on) {
-    gBtn.disabled = bBtn.disabled = !on;
+    gBtn.disabled = bBtn.disabled = sBtn.disabled = !on;
     again.hidden = !on;
+    // 共有メニューにファイルを渡せない環境（PCの一部ブラウザなど）ではボタンを隠す
+    let canShare = false;
+    try { canShare = on && !!navigator.canShare && navigator.canShare({ files: [shareFile()] }); } catch (e) {}
+    sBtn.hidden = !canShare;
+    shareTip.hidden = !canShare;
   }
 
   file.addEventListener('change', async () => {
@@ -158,23 +165,23 @@ small{color:var(--sub);font-size:13px;display:block;margin-top:10px}
     if (!blob) return;
     msg.textContent = 'Google レンズを開いています…';
     const action = 'https://lens.google.com/v3/upload?ep=ccm&s=&st=' + Date.now();
+    // iPhoneのSafariでは、プログラムで作った画像をフォームに入れると中身が空で送られることがあるため、
+    // ユーザーが選んだ写真の入力欄そのものをフォームに移して送る（送信内容は submit() の時点で確定する）
+    const parent = file.parentNode, next = file.nextSibling;
+    file.name = 'encoded_image';
+    send(action, form => form.append(file));
+    parent.insertBefore(file, next);
+    file.removeAttribute('name');
+  });
+
+  // 共有メニュー：Googleアプリなど、iPhoneに入っているアプリに写真を渡す
+  const shareFile = () => new File([blob], 'image.jpg', { type: 'image/jpeg' });
+  sBtn.addEventListener('click', async () => {
+    if (!blob) return;
     try {
-      const dt = new DataTransfer();
-      dt.items.add(new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' }));
-      const i = document.createElement('input');
-      i.type = 'file';
-      i.name = 'encoded_image';
-      i.files = dt.files;
-      // 縮小画像がフォームに入らなかった場合は、元の写真を送る方法に切り替える
-      if (!i.files || i.files.length === 0) throw new Error('files not set');
-      send(action, form => form.append(i));
+      await navigator.share({ files: [shareFile()] });
     } catch (e) {
-      // DataTransferが使えない古い環境では、選んだ元の写真をそのまま送る
-      const parent = file.parentNode, next = file.nextSibling;
-      file.name = 'encoded_image';
-      send(action, form => form.append(file));
-      parent.insertBefore(file, next);
-      file.removeAttribute('name');
+      if (e.name !== 'AbortError') msg.textContent = '共有メニューを開けませんでした';
     }
   });
 
